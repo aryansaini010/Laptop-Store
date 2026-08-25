@@ -2,7 +2,8 @@
 
 document.addEventListener('DOMContentLoaded', function() {
     // Base URL for your backend API
-    const API_BASE_URL = 'https://laptop-store-backend.onrender.com'; // Make sure this matches your backend server URL
+    const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    const API_BASE_URL = isLocalhost ? 'http://localhost:3000' : 'https://laptop-store-backend.onrender.com';
 
     // --- Global Helper Functions for Messages ---
 
@@ -608,7 +609,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
                 if (isValid) {
                     try {
-                        const response = await fetch("https://laptop-store-backend.onrender.com/login", {
+                        const response = await fetch(`${API_BASE_URL}/login`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
@@ -629,7 +630,11 @@ document.addEventListener('DOMContentLoaded', function() {
                             }));
                             showModalMessage('Login successful! Redirecting...');
                             setTimeout(() => {
-                                window.location.href = 'index.html'; // Redirect to homepage
+                                if (data.user.isAdmin) {
+                                    window.location.href = 'admin_dashboard.html'; // Redirect admins to dashboard
+                                } else {
+                                    window.location.href = 'index.html'; // Redirect regular users to homepage
+                                }
                             }, 1500);
                         } else {
                             showModalMessage(data.message || 'Login failed. Invalid credentials.');

@@ -1087,7 +1087,8 @@
 
     <script>
         document.addEventListener('DOMContentLoaded', function() {
-            const API_BASE_URL = 'https://laptop-store-backend.onrender.com';
+            const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+            const API_BASE_URL = isLocalhost ? 'http://localhost:3000' : 'https://laptop-store-backend.onrender.com';
             const ordersTableBody = document.getElementById('orders-table-body');
             const adminOrdersMessage = document.getElementById('admin-orders-message');
 
@@ -1141,12 +1142,12 @@
 
             // Function to check admin status and redirect if not admin
             async function checkAdminAuthAndLoadOrders() {
-                const adminToken = localStorage.getItem('adminToken');
-                const adminUser = JSON.parse(localStorage.getItem('adminUser'));
+                const adminToken = localStorage.getItem('token');
+                const adminUser = JSON.parse(localStorage.getItem('user'));
 
                 if (!adminToken || !adminUser || !adminUser.isAdmin) {
                     // Not an authenticated admin, redirect to admin login
-                    window.location.href = 'admin_login.html';
+                    window.location.href = 'index.html';
                 } else {
                     // Display admin user info
                     userNameDisplay.textContent = `Welcome, ${adminUser.name || 'Admin'}`;
@@ -1160,9 +1161,9 @@
             // Admin Logout functionality
             adminLogoutBtn.addEventListener('click', function(event) {
                 event.preventDefault();
-                localStorage.removeItem('adminToken');
-                localStorage.removeItem('adminUser');
-                window.location.href = 'admin_login.html'; // Redirect to admin login after logout
+                localStorage.removeItem('token');
+                localStorage.removeItem('user');
+                window.location.href = 'index.html'; // Redirect to admin login after logout
             });
 
             // NEW: Function to get current filter parameters
@@ -1197,7 +1198,7 @@
             async function fetchOrders() {
                 clearMessage(adminOrdersMessage);
                 ordersTableBody.innerHTML = '<tr><td colspan="9" style="text-align: center;">Loading orders...</td></tr>'; // Updated colspan
-                const adminToken = localStorage.getItem('adminToken');
+                const adminToken = localStorage.getItem('token');
                 const filterParams = getCurrentFilterParams();
 
                 // Construct query string from filter parameters
@@ -1253,10 +1254,20 @@
                     const statusSelect = document.createElement('select');
                     statusSelect.classList.add('order-status-select');
                     statusSelect.setAttribute('data-order-id', order.orderId); // Store orderId on the select
+                    
+                    const statusWeight = { 'pending': 0, 'processing': 1, 'shipped': 2, 'delivered': 3, 'cancelled': 4 };
+                    const currentWeight = statusWeight[order.status.toLowerCase()] || 0;
+
                     validStatuses.forEach(status => {
                         const option = document.createElement('option');
                         option.value = status;
                         option.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+                        
+                        // Disable options that represent a previous status
+                        if (status !== 'cancelled' && statusWeight[status] < currentWeight) {
+                            option.disabled = true;
+                        }
+
                         if (order.status === status) {
                             option.selected = true;
                         }
@@ -1345,7 +1356,7 @@
                 clearMessage(adminOrdersMessage);
                 event.target.disabled = true; // Disable button during update
 
-                const adminToken = localStorage.getItem('adminToken');
+                const adminToken = localStorage.getItem('token');
 
                 try {
                     const response = await fetch(`${API_BASE_URL}/admin/orders/${orderId}/status`, {

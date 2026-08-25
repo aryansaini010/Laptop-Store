@@ -1,6 +1,6 @@
 // middleware/auth.js
 const jwt = require('jsonwebtoken');
-const JWT_SECRET = 'yourSecretKeyHere'; // Make sure this matches the one in app.js or your config file
+const JWT_SECRET = process.env.JWT_SECRET || 'yourSecretKeyHere'; // Make sure this matches the one in app.js or your config file
 
 const auth = (req, res, next) => {
   // Get token from header

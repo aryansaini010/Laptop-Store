@@ -722,7 +722,8 @@
 
     <script>
         document.addEventListener('DOMContentLoaded', function() {
-            const API_BASE_URL = 'https://laptop-store-backend.onrender.com'; // Ensure this matches your backend URL
+            const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+            const API_BASE_URL = isLocalhost ? 'http://localhost:3000' : 'https://laptop-store-backend.onrender.com'; // Ensure this matches your backend URL
 
             const userNameDisplay = document.getElementById('userNameDisplay');
             const userInitialIcon = document.getElementById('userInitialIcon');
@@ -758,12 +759,12 @@
 
             // Function to check admin status and load users
             async function checkAdminAuthAndLoadUsers() {
-                const adminToken = localStorage.getItem('adminToken');
-                const adminUser = JSON.parse(localStorage.getItem('adminUser'));
+                const adminToken = localStorage.getItem('token');
+                const adminUser = JSON.parse(localStorage.getItem('user'));
 
                 if (!adminToken || !adminUser || !adminUser.isAdmin) {
                     // Not an authenticated admin, redirect to admin login
-                    window.location.href = 'admin_login.html';
+                    window.location.href = 'index.html';
                 } else {
                     // Display admin user info
                     userNameDisplay.textContent = `Welcome, ${adminUser.name || 'Admin'}`;
@@ -777,9 +778,9 @@
             // Admin Logout functionality
             adminLogoutBtn.addEventListener('click', function(event) {
                 event.preventDefault();
-                localStorage.removeItem('adminToken');
-                localStorage.removeItem('adminUser');
-                window.location.href = 'admin_login.html'; // Redirect to admin login after logout
+                localStorage.removeItem('token');
+                localStorage.removeItem('user');
+                window.location.href = 'index.html'; // Redirect to admin login after logout
             });
 
             async function fetchUsers() {
@@ -787,7 +788,7 @@
                 // Update colspan to 4 for "Loading users..." message
                 userTableBody.innerHTML = '<tr><td colspan="4" style="text-align: center;">Loading users...</td></tr>';
 
-                const adminToken = localStorage.getItem('adminToken');
+                const adminToken = localStorage.getItem('token');
 
                 try {
                     const response = await fetch(`${API_BASE_URL}/admin/users`, { // Assuming a /admin/users endpoint
@@ -848,10 +849,10 @@
                     return; // User cancelled
                 }
 
-                const adminToken = localStorage.getItem('adminToken');
+                const adminToken = localStorage.getItem('token');
                 if (!adminToken) {
                     displayMessage(userListMessage, 'Authentication error. Please log in again.', true);
-                    window.location.href = 'admin_login.html';
+                    window.location.href = 'index.html';
                     return;
                 }
 

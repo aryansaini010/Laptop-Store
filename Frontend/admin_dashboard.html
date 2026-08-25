@@ -705,7 +705,8 @@
 
     <script>
         document.addEventListener('DOMContentLoaded', function () {
-            const API_BASE_URL = 'https://laptop-store-backend.onrender.com'; // Ensure this matches your backend URL
+            const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+            const API_BASE_URL = isLocalhost ? 'http://localhost:3000' : 'https://laptop-store-backend.onrender.com'; // Ensure this matches your backend URL
 
             const userNameDisplay = document.getElementById('userNameDisplay');
             const userInitialIcon = document.getElementById('userInitialIcon');
@@ -740,10 +741,10 @@
             let currentChartType = chartTypeFilterSelect.value;     // Default to 'line'
 
             // Check admin auth (redirect if not admin)
-            const adminToken = localStorage.getItem('adminToken');
-            const adminUser = JSON.parse(localStorage.getItem('adminUser'));
+            const adminToken = localStorage.getItem('token');
+            const adminUser = JSON.parse(localStorage.getItem('user'));
             if (!adminToken || !adminUser || !adminUser.isAdmin) {
-                window.location.href = 'admin_login.html';
+                window.location.href = 'index.html';
             } else {
                 userNameDisplay.textContent = `Welcome, ${adminUser.name || 'Admin'}`;
                 userInitialIcon.textContent = (adminUser.name ? adminUser.name.charAt(0) : 'A').toUpperCase();
@@ -754,9 +755,9 @@
             // Logout
             adminLogoutBtn.addEventListener('click', function (e) {
                 e.preventDefault();
-                localStorage.removeItem('adminToken');
-                localStorage.removeItem('adminUser');
-                window.location.href = 'admin_login.html';
+                localStorage.removeItem('token');
+                localStorage.removeItem('user');
+                window.location.href = 'index.html';
             });
 
             // Toggle menu for mobile
@@ -866,7 +867,7 @@
 
                     if (response.status === 401) {
                         console.error('Authentication failed. Redirecting to login.');
-                        window.location.href = 'admin_login.html';
+                        window.location.href = 'index.html';
                         return;
                     }
 
@@ -899,7 +900,7 @@
 
                     if (usersResponse.status === 401) {
                         console.error('Authentication failed. Redirecting to login.');
-                        window.location.href = 'admin_login.html';
+                        window.location.href = 'index.html';
                         return;
                     }
 
@@ -930,7 +931,7 @@
 
                     if (productsResponse.status === 401) {
                         console.error('Authentication failed for products. Redirecting to login.');
-                        window.location.href = 'admin_login.html';
+                        window.location.href = 'index.html';
                         return;
                     }
 
@@ -1008,7 +1009,7 @@
 
                     if (lowStockResponse.status === 401) {
                         console.error('Authentication failed for low stock. Redirecting to login.');
-                        window.location.href = 'admin_login.html';
+                        window.location.href = 'index.html';
                         return;
                     }
 

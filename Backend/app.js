@@ -1,11 +1,11 @@
+require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const cors = require('cors');
-const shortid = require('shortid');
+const { v4: uuidv4 } = require('uuid');
 const connectDB = require('./db'); // Assuming db.js handles MongoDB connection
-// const shortid = require('shortid'); // For generating orderId
 
 // Import Mongoose Models
 const User = require('./models/User');
@@ -17,6 +17,7 @@ const Address = require('./models/Address'); // NEW: Import Address model
 
 // Import Middleware
 const auth = require('./middleware/auth'); // Existing user auth middleware
+const adminAuth = require('./middleware/adminAuth'); // Admin auth middleware
 
 // Import Route Files
 const wishlistRoutes = require('./routes/wishlist'); // Assuming routes/wishlist.js exists
@@ -24,8 +25,8 @@ const wishlistRoutes = require('./routes/wishlist'); // Assuming routes/wishlist
 const Razorpay = require('razorpay'); // Import Razorpay
 
 const app = express();
-const PORT = 3000;
-const JWT_SECRET = 'yourSecretKeyHere'; // IMPORTANT: Use a strong, environment-variable based secret in production
+const PORT = process.env.PORT || 3000;
+const JWT_SECRET = process.env.JWT_SECRET || 'yourSecretKeyHere'; // IMPORTANT: Use a strong, environment-variable based secret in production
 
 // Initialize Razorpay (WITH YOUR ACTUAL KEYS - replace with secure method in production)
 const razorpayInstance = new Razorpay({
@@ -37,6 +38,8 @@ const razorpayInstance = new Razorpay({
 // Explicitly configure CORS
 const allowedOrigins = [
   "http://localhost:5500",
+  "http://localhost:8080",
+  "http://127.0.0.1:8080",
   "https://laptop-store-drab.vercel.app",
   "https://frontend-six-azure-35.vercel.app",
   "https://new-laptop-store.onrender.com",
@@ -250,12 +253,8 @@ app.get('/products', async (req, res) => {
 // @route   GET /admin/products
 // @desc    Get all products (Admin only)
 // @access  Private (Admin)
-app.get('/admin/products', auth, async (req, res) => {
+app.get('/admin/products', adminAuth, async (req, res) => {
     try {
-        const user = await User.findById(req.user.id);
-        if (!user || !user.isAdmin) {
-            return res.status(403).json({ message: 'Access denied. Admins only.' });
-        }
         const products = await Product.find({});
         res.json({ products });
     } catch (err) {
@@ -265,12 +264,7 @@ app.get('/admin/products', auth, async (req, res) => {
 });
 
 // POST a new product (Admin Only)
-app.post('/admin/products', auth, async (req, res) => {
-    const user = await User.findById(req.user.id);
-    if (!user || !user.isAdmin) {
-        return res.status(403).json({ message: 'Access denied. You are not authorized to add products.' });
-    }
-
+app.post('/admin/products', adminAuth, async (req, res) => {
     const { name, category, price, stock, description, imageUrl } = req.body;
 
     if (!name || !category || !price || !stock || !description || !imageUrl) {
@@ -295,12 +289,7 @@ app.post('/admin/products', auth, async (req, res) => {
 });
 
 // DELETE a product by ID (Admin Only)
-app.delete('/admin/products/:id', auth, async (req, res) => {
-    const user = await User.findById(req.user.id);
-    if (!user || !user.isAdmin) {
-        return res.status(403).json({ message: 'Access denied. You are not authorized to delete products.' });
-    }
-
+app.delete('/admin/products/:id', adminAuth, async (req, res) => {
     const { id } = req.params;
     try {
         const deletedProduct = await Product.findByIdAndDelete(id);
@@ -315,12 +304,7 @@ app.delete('/admin/products/:id', auth, async (req, res) => {
 });
 
 // PUT/PATCH (Update) a product by ID (Admin Only)
-app.put('/admin/products/:id', auth, async (req, res) => {
-    const user = await User.findById(req.user.id);
-    if (!user || !user.isAdmin) {
-        return res.status(403).json({ message: 'Access denied. You are not authorized to update products.' });
-    }
-
+app.put('/admin/products/:id', adminAuth, async (req, res) => {
     const { id } = req.params;
     const updatedProductData = req.body;
 
@@ -488,7 +472,7 @@ app.post('/orders', auth, async (req, res) => {
         }
 
         // Generate a unique orderId if not provided by frontend
-        const newOrderId = `ORD-${Date.now()}-${shortid.generate().toUpperCase()}`; // Using shortid
+        const newOrderId = `ORD-${Date.now()}-${uuidv4().split('-')[0].toUpperCase()}`; // Using uuid
 
         const newOrder = new Order({
             userId: req.user.id,
@@ -506,6 +490,19 @@ app.post('/orders', auth, async (req, res) => {
         });
 
         await newOrder.save();
+
+        // Update product stock by decrementing the ordered quantity
+        for (const item of items) {
+            if (item.productId) {
+                try {
+                    await Product.findByIdAndUpdate(item.productId, {
+                        $inc: { stock: -item.quantity }
+                    });
+                } catch (e) {
+                    console.error(`Failed to update stock for product ${item.productId}:`, e);
+                }
+            }
+        }
 
         // After successful order, clear the user's cart in the database
         const cart = await Cart.findOne({ userId });
@@ -566,13 +563,8 @@ app.get('/orders/:orderId', auth, async (req, res) => {
 // --- Admin-Specific Routes ---
 
 // GET All Orders (Admin Only - MODIFIED FOR FILTERS AND SEARCH)
-app.get('/admin/orders', auth, async (req, res) => {
+app.get('/admin/orders', adminAuth, async (req, res) => {
     try {
-        const user = await User.findById(req.user.id);
-        if (!user || !user.isAdmin) {
-            return res.status(403).json({ message: 'Access denied. You are not authorized to view this resource.' });
-        }
-
         const { search, status, paymentMethod, dateFrom, dateTo, amountMin, amountMax } = req.query;
         const query = {};
 
@@ -629,30 +621,33 @@ app.get('/admin/orders', auth, async (req, res) => {
 });
 
 // UPDATE Order Status (Admin Only)
-app.put('/admin/orders/:orderId/status', auth, async (req, res) => {
+app.put('/admin/orders/:orderId/status', adminAuth, async (req, res) => {
     const { orderId } = req.params;
     const { status } = req.body;
 
     try {
-        const user = await User.findById(req.user.id);
-        if (!user || !user.isAdmin) {
-            return res.status(403).json({ message: 'Access denied. You are not authorized to perform this action.' });
-        }
-
         const validStatuses = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
         if (!validStatuses.includes(status)) {
             return res.status(400).json({ message: 'Invalid order status provided.' });
         }
 
-        const order = await Order.findOneAndUpdate(
-            { orderId: orderId },
-            { $set: { status: status } },
-            { new: true }
-        );
-
-        if (!order) {
+        const existingOrder = await Order.findOne({ orderId: orderId });
+        if (!existingOrder) {
             return res.status(404).json({ message: 'Order not found.' });
         }
+
+        const statusWeight = { 'pending': 0, 'processing': 1, 'shipped': 2, 'delivered': 3 };
+        
+        if (existingOrder.status === 'cancelled' || existingOrder.status === 'delivered') {
+            return res.status(400).json({ message: `Order is already ${existingOrder.status} and cannot be changed.` });
+        }
+
+        if (status !== 'cancelled' && statusWeight[status] <= statusWeight[existingOrder.status]) {
+            return res.status(400).json({ message: 'Cannot revert to a previous status.' });
+        }
+
+        existingOrder.status = status;
+        const order = await existingOrder.save();
 
         res.json({ message: 'Order status updated successfully!', order });
     } catch (err) {
@@ -662,13 +657,8 @@ app.put('/admin/orders/:orderId/status', auth, async (req, res) => {
 });
 
 // GET All Users (Admin Only - excluding other admins)
-app.get('/admin/users', auth, async (req, res) => {
+app.get('/admin/users', adminAuth, async (req, res) => {
     try {
-        const user = await User.findById(req.user.id);
-        if (!user || !user.isAdmin) {
-            return res.status(403).json({ message: 'Access denied. You are not authorized to view this resource.' });
-        }
-
         const users = await User.find({ isAdmin: false }).select('-password');
         res.json({ users });
     } catch (err) {
@@ -678,16 +668,11 @@ app.get('/admin/users', auth, async (req, res) => {
 });
 
 // DELETE User (Admin Only)
-app.delete('/admin/users/:userId', auth, async (req, res) => {
+app.delete('/admin/users/:userId', adminAuth, async (req, res) => {
     const { userId } = req.params;
 
     try {
-        const adminUser = await User.findById(req.user.id);
-        if (!adminUser || !adminUser.isAdmin) {
-            return res.status(403).json({ message: 'Access denied. You are not authorized to perform this action.' });
-        }
-
-        if (userId === adminUser._id.toString()) {
+        if (userId === req.user.id) {
             return res.status(400).json({ message: 'Admins cannot delete their own account from this panel.' });
         }
 

@@ -289,7 +289,7 @@
 
         .category-nav .nav-links li {
             position: relative;
-            margin-right: 30px;
+            margin-right: 0px;
         }
 
         .category-nav .nav-links li a {
@@ -871,6 +871,7 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <header>
@@ -1068,7 +1069,8 @@
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             // Base URL for your backend API
-            const API_BASE_URL = 'https://laptop-store-backend.onrender.com';
+            const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+            const API_BASE_URL = isLocalhost ? 'http://localhost:3000' : 'https://laptop-store-backend.onrender.com';
 
             // Elements for order details page logic
             const checkoutCartItems = document.getElementById('checkout-cart-items');
@@ -1343,7 +1345,7 @@
 
                         // Options for Razorpay Checkout
                         const options = {
-                            key: 'rzp_test_fSRQZcG87Hnjz5', // YOUR ACTUAL RAZORPAY KEY ID
+                            key: 'rzp_test_TRzGR6SVkkCyRz', // YOUR ACTUAL RAZORPAY KEY ID
                             amount: razorpayOrderData.amount,
                             currency: razorpayOrderData.currency,
                             name: 'LaptopStore',

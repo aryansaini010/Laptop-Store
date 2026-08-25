@@ -1,6 +1,6 @@
 // middleware/adminAuth.js
 const jwt = require('jsonwebtoken');
-const JWT_SECRET = 'yourSecretKeyHere'; // Use the same secret as in app.js
+const JWT_SECRET = process.env.JWT_SECRET || 'yourSecretKeyHere'; // Use the same secret as in app.js
 
 module.exports = function (req, res, next) {
   // Get token from header
@@ -14,10 +14,13 @@ module.exports = function (req, res, next) {
   // Verify token
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
-    req.user = decoded.id; // User ID from token
+    req.user = decoded.user; // User ID and isAdmin flag from token
 
-    // Check if user is admin (this will be done after fetching user from DB in app.js)
-    // For now, we'll just pass the user ID. The actual admin check will happen in the route handler.
+    // Check if user is an admin
+    if (!req.user || !req.user.isAdmin) {
+       return res.status(403).json({ message: 'Access denied. Admins only.' });
+    }
+
     next();
   } catch (err) {
     res.status(401).json({ message: 'Token is not valid' });
