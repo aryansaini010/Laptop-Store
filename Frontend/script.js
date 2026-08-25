@@ -3,7 +3,7 @@
 document.addEventListener('DOMContentLoaded', function() {
     // Base URL for your backend API
     const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-    const API_BASE_URL = isLocalhost ? 'http://localhost:3000' : 'https://laptop-store-backend.onrender.com';
+    const API_BASE_URL = isLocalhost ? 'http://localhost:3000' : 'https://laptop-store-1-ge0t.onrender.com';
 
     // --- Global Helper Functions for Messages ---
 
