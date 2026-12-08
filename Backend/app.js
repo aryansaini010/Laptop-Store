@@ -43,6 +43,7 @@ const allowedOrigins = [
   "http://localhost:8080",
   "http://127.0.0.1:8080",
   "https://laptop-store-drab.vercel.app",
+  "https://laptop-store-xi-swart.vercel.app",
   "https://frontend-six-azure-35.vercel.app",
   "https://new-laptop-store.onrender.com",
   "https://laptop-store-p5br.onrender.com"
