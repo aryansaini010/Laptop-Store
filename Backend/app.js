@@ -1,10 +1,12 @@
 require('dotenv').config();
+const crypto = require('crypto');
 const express = require('express');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const cors = require('cors');
 const { v4: uuidv4 } = require('uuid');
+const { priceCart } = require('./pricing');
 const connectDB = require('./db'); // Assuming db.js handles MongoDB connection
 
 // Import Mongoose Models
@@ -433,12 +435,13 @@ app.use('/api/wishlist', wishlistRoutes); // This assumes `wishlistRoutes` handl
 // --- Order & Payment Routes ---
 // Create Razorpay Order Route
 app.post('/create-razorpay-order', auth, async (req, res) => {
-    const { amount, currency, receipt } = req.body; // amount in smallest unit (e.g., paise for INR)
+    const { items, receipt } = req.body;
 
     try {
+        const { grandTotal } = await priceCart(items);
         const options = {
-            amount: amount, // amount in smallest currency unit
-            currency: currency,
+            amount: Math.round(grandTotal * 100), // paise
+            currency: 'INR',
             receipt: receipt,
             payment_capture: 1 // auto capture payment
         };
@@ -457,18 +460,44 @@ app.post('/orders', auth, async (req, res) => {
         customerInfo,
         shippingAddress,
         paymentMethod,
-        items,
-        subtotal,
-        shipping,
-        grandTotal,
+        items: requestedItems,
         razorpayPaymentId,
-        razorpayOrderId
+        razorpayOrderId,
+        razorpaySignature
     } = req.body;
     const userId = req.user.id;
 
     try {
-        if (!customerInfo || !shippingAddress || !paymentMethod || !items || items.length === 0 || !grandTotal) {
+        if (!customerInfo || !shippingAddress || !paymentMethod || !requestedItems || requestedItems.length === 0) {
             return res.status(400).json({ message: 'Missing required order details.' });
+        }
+
+        let priced;
+        try {
+            priced = await priceCart(requestedItems);
+        } catch (e) {
+            return res.status(400).json({ message: e.message });
+        }
+        const { items, subtotal, shipping, grandTotal } = priced;
+
+        // Never trust payment IDs from the browser without checking Razorpay's signature
+        if (paymentMethod === 'razorpay') {
+            const expected = crypto
+                .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+                .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+                .digest('hex');
+            const received = Buffer.from(String(razorpaySignature || ''));
+            if (received.length !== expected.length || !crypto.timingSafeEqual(received, Buffer.from(expected))) {
+                return res.status(400).json({ message: 'Payment verification failed.' });
+            }
+            const paidOrder = await razorpayInstance.orders.fetch(razorpayOrderId);
+            if (paidOrder.amount !== Math.round(grandTotal * 100)) {
+                return res.status(400).json({ message: 'Paid amount does not match the order total.' });
+            }
+            // One payment can only pay for one order
+            if (await Order.exists({ razorpayPaymentId })) {
+                return res.status(409).json({ message: 'This payment has already been used.' });
+            }
         }
 
         // Generate a unique orderId if not provided by frontend

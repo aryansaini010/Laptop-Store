@@ -1331,7 +1331,7 @@
                                 'x-auth-token': token
                             },
                             body: JSON.stringify({
-                                amount: Math.round(grandTotalValue * 100), // Razorpay expects amount in smallest unit (paise)
+                                items: cart, // the server calculates the amount
                                 currency: 'INR',
                                 receipt: commonOrderDetails.orderId // Use your internal order ID as receipt
                             })
@@ -1357,7 +1357,8 @@
                                     ...commonOrderDetails,
                                     paymentMethod: 'razorpay',
                                     razorpayPaymentId: response.razorpay_payment_id,
-                                    razorpayOrderId: response.razorpay_order_id
+                                    razorpayOrderId: response.razorpay_order_id,
+                                    razorpaySignature: response.razorpay_signature
                                 };
 
                                 try {
