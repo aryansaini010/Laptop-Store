@@ -6,7 +6,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const cors = require('cors');
 const { v4: uuidv4 } = require('uuid');
-const { priceCart } = require('./pricing');
+const { priceCart, reduceStock } = require('./pricing');
 const connectDB = require('./db'); // Assuming db.js handles MongoDB connection
 
 // Import Mongoose Models
@@ -521,17 +521,11 @@ app.post('/orders', auth, async (req, res) => {
 
         await newOrder.save();
 
-        // Update product stock by decrementing the ordered quantity
-        for (const item of items) {
-            if (item.productId) {
-                try {
-                    await Product.findByIdAndUpdate(item.productId, {
-                        $inc: { stock: -item.quantity }
-                    });
-                } catch (e) {
-                    console.error(`Failed to update stock for product ${item.productId}:`, e);
-                }
-            }
+        // Reduce stock for every ordered product (database and built-in ones)
+        try {
+            await reduceStock(items);
+        } catch (e) {
+            console.error('Failed to update stock:', e);
         }
 
         // After successful order, clear the user's cart in the database
