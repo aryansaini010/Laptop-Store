@@ -6,7 +6,11 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const cors = require('cors');
 const { v4: uuidv4 } = require('uuid');
-const { priceCart, reduceStock } = require('./pricing');
+const { priceCart, reserveStock, releaseStock, releaseExpiredReservations } = require('./pricing');
+const StockReservation = require('./models/StockReservation');
+
+const RESERVATION_MINUTES = 20;
+setInterval(() => releaseExpiredReservations().catch(e => console.error('Reservation cleanup failed:', e)), 60 * 1000);
 const connectDB = require('./db'); // Assuming db.js handles MongoDB connection
 
 // Import Mongoose Models
@@ -439,14 +443,32 @@ app.post('/create-razorpay-order', auth, async (req, res) => {
     const { items, receipt } = req.body;
 
     try {
-        const { grandTotal } = await priceCart(items);
+        await releaseExpiredReservations();
+        const priced = await priceCart(items);
+        const { grandTotal } = priced;
+        await reserveStock(priced.items); // hold the stock while the buyer pays
         const options = {
             amount: Math.round(grandTotal * 100), // paise
             currency: 'INR',
             receipt: receipt,
             payment_capture: 1 // auto capture payment
         };
-        const order = await razorpayInstance.orders.create(options);
+        let order;
+        try {
+            order = await razorpayInstance.orders.create(options);
+            await StockReservation.create({
+                razorpayOrderId: order.id,
+                userId: String(req.user.id),
+                items: priced.items,
+                subtotal: priced.subtotal,
+                shipping: priced.shipping,
+                grandTotal,
+                expiresAt: new Date(Date.now() + RESERVATION_MINUTES * 60 * 1000)
+            });
+        } catch (e) {
+            await releaseStock(priced.items);
+            throw e;
+        }
         res.json({ orderId: order.id, currency: order.currency, amount: order.amount });
     } catch (error) {
         console.error('Error creating Razorpay order:', error);
@@ -473,13 +495,8 @@ app.post('/orders', auth, async (req, res) => {
             return res.status(400).json({ message: 'Missing required order details.' });
         }
 
-        let priced;
-        try {
-            priced = await priceCart(requestedItems);
-        } catch (e) {
-            return res.status(400).json({ message: e.message });
-        }
-        const { items, subtotal, shipping, grandTotal } = priced;
+        let items, subtotal, shipping, grandTotal;
+        let stockHeld = false; // true once this request holds stock that must be given back on failure
 
         // Never trust payment IDs from the browser without checking Razorpay's signature
         if (paymentMethod === 'razorpay') {
@@ -491,14 +508,47 @@ app.post('/orders', auth, async (req, res) => {
             if (received.length !== expected.length || !crypto.timingSafeEqual(received, Buffer.from(expected))) {
                 return res.status(400).json({ message: 'Payment verification failed.' });
             }
-            const paidOrder = await razorpayInstance.orders.fetch(razorpayOrderId);
-            if (paidOrder.amount !== Math.round(grandTotal * 100)) {
-                return res.status(400).json({ message: 'Paid amount does not match the order total.' });
-            }
             // One payment can only pay for one order
             if (await Order.exists({ razorpayPaymentId })) {
                 return res.status(409).json({ message: 'This payment has already been used.' });
             }
+            // Use the items and prices saved when the payment started, not what the browser sends now
+            let reservation = await StockReservation.findOneAndUpdate(
+                { razorpayOrderId, userId: String(userId), status: 'pending' },
+                { status: 'consumed' }
+            );
+            if (!reservation) {
+                // The hold expired (slow payment). Try to take the stock again.
+                const saved = await StockReservation.findOne({ razorpayOrderId, userId: String(userId), status: 'released' });
+                if (!saved) return res.status(400).json({ message: 'No matching payment session found.' });
+                try {
+                    await reserveStock(saved.items);
+                } catch (e) {
+                    console.error(`PAID BUT SOLD OUT: payment ${razorpayPaymentId}, order ${razorpayOrderId}. Refund needed.`);
+                    return res.status(409).json({ message: 'Payment received but the item sold out. We will refund you.' });
+                }
+                saved.status = 'consumed';
+                await saved.save();
+                reservation = saved;
+            }
+            stockHeld = true;
+            ({ items, subtotal, shipping, grandTotal } = reservation);
+            const paidOrder = await razorpayInstance.orders.fetch(razorpayOrderId);
+            if (paidOrder.amount !== Math.round(grandTotal * 100)) {
+                console.error(`Amount mismatch for ${razorpayOrderId}; stock held, check manually.`);
+                return res.status(400).json({ message: 'Paid amount does not match the order total.' });
+            }
+        } else {
+            // Cash on delivery: no payment step, so reserve the stock now
+            let priced;
+            try {
+                priced = await priceCart(requestedItems);
+                await reserveStock(priced.items);
+            } catch (e) {
+                return res.status(400).json({ message: e.message });
+            }
+            stockHeld = true;
+            ({ items, subtotal, shipping, grandTotal } = priced);
         }
 
         // Generate a unique orderId if not provided by frontend
@@ -519,13 +569,11 @@ app.post('/orders', auth, async (req, res) => {
             status: 'pending' // Default status
         });
 
-        await newOrder.save();
-
-        // Reduce stock for every ordered product (database and built-in ones)
         try {
-            await reduceStock(items);
+            await newOrder.save();
         } catch (e) {
-            console.error('Failed to update stock:', e);
+            if (paymentMethod !== 'razorpay' && stockHeld) await releaseStock(items); // nothing was paid: give the stock back
+            throw e;
         }
 
         // After successful order, clear the user's cart in the database

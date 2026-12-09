@@ -36,26 +36,61 @@ async function priceCart(items) {
     return { items: priced, subtotal, shipping: SHIPPING_COST, grandTotal: subtotal + SHIPPING_COST };
 }
 
-// Reduce stock after an order is saved. Never goes below zero.
-async function reduceStock(items) {
+function isStatic(id) {
+    return Object.prototype.hasOwnProperty.call(STATIC_PRICES, id);
+}
+
+// Take one product's stock. Succeeds only if enough is left, so stock never goes below zero.
+async function takeStock(id, quantity) {
+    if (isStatic(id)) {
+        try {
+            await StaticStock.updateOne({ productId: id }, { $setOnInsert: { stock: DEFAULT_STATIC_STOCK } }, { upsert: true });
+        } catch (e) {
+            if (e.code !== 11000) throw e; // another request created it first
+        }
+        const r = await StaticStock.updateOne({ productId: id, stock: { $gte: quantity } }, { $inc: { stock: -quantity } });
+        return r.modifiedCount === 1;
+    }
+    if (mongoose.isValidObjectId(id)) {
+        const r = await Product.updateOne({ _id: id, stock: { $gte: quantity } }, { $inc: { stock: -quantity } });
+        return r.modifiedCount === 1;
+    }
+    return false;
+}
+
+async function giveBackStock(id, quantity) {
+    if (isStatic(id)) await StaticStock.updateOne({ productId: id }, { $inc: { stock: quantity } });
+    else if (mongoose.isValidObjectId(id)) await Product.updateOne({ _id: id }, { $inc: { stock: quantity } });
+}
+
+// Reserve stock for every item, all or nothing.
+async function reserveStock(items) {
+    const taken = [];
     for (const item of items) {
         const id = String(item.productId);
-        const quantity = item.quantity;
-        let result;
-        if (Object.prototype.hasOwnProperty.call(STATIC_PRICES, id)) {
-            try {
-                await StaticStock.updateOne({ productId: id }, { $setOnInsert: { stock: DEFAULT_STATIC_STOCK } }, { upsert: true });
-            } catch (e) {
-                if (e.code !== 11000) throw e; // another request created it first
-            }
-            result = await StaticStock.updateOne({ productId: id, stock: { $gte: quantity } }, { $inc: { stock: -quantity } });
-        } else if (mongoose.isValidObjectId(id)) {
-            result = await Product.updateOne({ _id: id, stock: { $gte: quantity } }, { $inc: { stock: -quantity } });
+        if (!(await takeStock(id, item.quantity))) {
+            for (const t of taken) await giveBackStock(t.id, t.quantity);
+            throw new Error(`${item.productName || id} just sold out or has too little stock left.`);
         }
-        if (!result || result.modifiedCount !== 1) {
-            console.error(`Stock not reduced for ${id} (quantity ${quantity}); check manually.`);
-        }
+        taken.push({ id, quantity: item.quantity });
     }
 }
 
-module.exports = { priceCart, reduceStock };
+async function releaseStock(items) {
+    for (const item of items) await giveBackStock(String(item.productId), item.quantity);
+}
+
+// Give back stock held by payments that were never completed.
+async function releaseExpiredReservations() {
+    const StockReservation = require('./models/StockReservation');
+    for (;;) {
+        const r = await StockReservation.findOneAndUpdate(
+            { status: 'pending', expiresAt: { $lt: new Date() } },
+            { status: 'released' }
+        );
+        if (!r) break;
+        await releaseStock(r.items);
+    }
+}
+
+module.exports = { priceCart, reserveStock, releaseStock, releaseExpiredReservations };
